@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import dotenv from "dotenv";
@@ -19,7 +20,11 @@ if (!adminUsername || !adminPassword || !sessionSecret) {
   process.exit(1);
 }
 
-const db = createDatabase(process.env.DB_PATH || path.join(rootDir, "data", "short-link.db"));
+const databasePath = process.env.DB_PATH || path.join(rootDir, "data", "short-link.db");
+if (process.env.REQUIRE_EXISTING_DB === "true" && !fs.statSync(databasePath).size) {
+  throw new Error("Refusing to start with an empty database");
+}
+const db = createDatabase(databasePath);
 const SqliteStore = sqliteSessionStore(session);
 const sessionStore = new SqliteStore({
   client: db,
@@ -37,6 +42,6 @@ const app = createApp({
   isProduction: process.env.NODE_ENV === "production",
 });
 
-app.listen(port, "0.0.0.0", () => {
+app.listen(port, "127.0.0.1", () => {
   console.log(`ShortLink is running at http://localhost:${port}`);
 });

@@ -13,20 +13,20 @@
     "test": "node --test"
   },
   "dependencies": {
-    "@ant-design/icons": "^6.0.1",
-    "@vitejs/plugin-react": "^6.0.2",
-    "antd": "^6.1.0",
     "better-sqlite3": "^12.4.1",
     "better-sqlite3-session-store": "^0.1.0",
     "dotenv": "^17.2.3",
     "express": "^5.2.1",
-    "express-session": "^1.18.2",
-    "react": "^19.2.7",
-    "react-dom": "^19.2.7",
-    "vite": "^8.0.16"
+    "express-session": "^1.18.2"
   },
   "devDependencies": {
+    "@ant-design/icons": "^6.0.1",
+    "@vitejs/plugin-react": "^6.0.2",
+    "antd": "^6.1.0",
     "concurrently": "^9.2.1",
-    "supertest": "^7.1.4"
+    "react": "^19.2.7",
+    "react-dom": "^19.2.7",
+    "supertest": "^7.1.4",
+    "vite": "^8.0.16"
   }
 }

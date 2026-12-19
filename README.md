@@ -146,3 +146,11 @@ PUBLIC_BASE_URL=https://l.cnhalo.com
 ```bash
 npm test
 ```
+
+## 酥酥故事短链接口
+
+POST /api/integrations/susu/stories 仅接受 `{"storyId":"故事的 CUID"}`。
+使用独立的 32 字节随机令牌（小写十六进制），在 Authorization 请求头使用 Bearer。
+服务端 SUSU_TOKEN_SHA256 保存令牌文本的 SHA-256 小写十六进制摘要。未配置时关闭接口。
+目标固定为时光机的 /stories/{id}。新建返回 201，重复请求返回 200 和相同的 shortUrl。
+停用或冲突返回 409。此令牌无管理权限。更换摘要后重启服务即可撤销旧令牌。

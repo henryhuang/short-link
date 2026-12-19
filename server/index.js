@@ -36,6 +36,7 @@ const app = createApp({
   adminPassword,
   sessionSecret,
   sessionStore,
+  susuTokenHash: process.env.SUSU_TOKEN_SHA256,
   cookieSecure: process.env.SESSION_COOKIE_SECURE === "true",
   publicBaseUrl: (process.env.PUBLIC_BASE_URL || `http://localhost:${port}`).replace(/\/$/, ""),
   distDir: path.join(rootDir, "dist"),

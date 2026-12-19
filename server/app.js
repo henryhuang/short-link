@@ -53,6 +53,7 @@ export function createApp({
   sessionSecret,
   publicBaseUrl,
   sessionStore,
+  susuTokenHash,
   cookieSecure = false,
   distDir = path.resolve("dist"),
   isProduction = false,
@@ -61,6 +62,28 @@ export function createApp({
   app.disable("x-powered-by");
   app.set("trust proxy", 1);
   app.use(express.json({ limit: "32kb" }));
+  // Deliberately separate from administrator sessions and arbitrary URL management.
+  app.post("/api/integrations/susu/stories", (req, res) => {
+    res.set("Cache-Control", "no-store");
+    const token = /^Bearer ([a-f0-9]{64})$/i.exec(req.get("Authorization") || "")?.[1];
+    if (!token || !susuTokenHash ||
+        !safeEqual(crypto.createHash("sha256").update(token).digest("hex"), susuTokenHash)) {
+      return res.sendStatus(401);
+    }
+    const id = req.body?.storyId;
+    if (typeof id !== "string" || !/^c[a-z0-9]{24}$/.test(id) || Object.keys(req.body).length !== 1) {
+      return res.sendStatus(400);
+    }
+    const code = "susu-" + crypto.createHash("sha256").update(id).digest("hex").slice(0, 12);
+    const target = "https://susu-time-machine.cnhalo.com/stories/" + id;
+    const result = db.prepare(
+      "INSERT INTO mappings (code, target_url) VALUES (?, ?) ON CONFLICT(code) DO NOTHING"
+    ).run(code, target);
+    const row = db.prepare("SELECT * FROM mappings WHERE code = ?").get(code);
+    if (!row?.enabled || row.code !== code || row.target_url !== target) return res.sendStatus(409);
+    return res.status(result.changes ? 201 : 200).json({ shortUrl: normalizeMapping(row, publicBaseUrl).shortUrl });
+  });
+
   app.use(
     session({
       name: "shortlink.sid",

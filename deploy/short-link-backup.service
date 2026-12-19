@@ -1,0 +1,13 @@
+[Unit]
+Description=Back up and verify ShortLink SQLite
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /opt/short-link/backup.sh
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/backups/short-link
+TimeoutStartSec=10min

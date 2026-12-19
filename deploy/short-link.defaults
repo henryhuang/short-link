@@ -1,0 +1,5 @@
+NODE_ENV=production
+PORT=9000
+DB_PATH=/app/short-link/data/short-link.db
+REQUIRE_EXISTING_DB=true
+SQLITE_JOURNAL_MODE=DELETE

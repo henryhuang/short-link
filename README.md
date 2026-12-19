@@ -37,62 +37,51 @@ NODE_ENV=production npm start
 
 生产环境由 Express 在 `PORT` 端口同时提供管理界面、API 和短地址跳转。
 
-## Docker 部署
+## 生产部署
 
-容器内应用根目录为 `/app/short-link`，SQLite 数据保存在
-`/app/short-link/data/short-link.db`。Compose 将服务器上的
-`/app/short-link/data` 挂载到容器同名目录。
+使用 Node.js 22、systemd 和 Nginx。服务只监听 127.0.0.1:9000。
+main 推送或在 main 手动运行 GitHub Actions 时，CI 测试、构建并上传 dist、server、
+依赖清单和安装脚本。部署不覆盖生产配置和数据库。不要重新运行历史版本的部署任务。
 
-服务器首次部署前：
+- GitHub Secrets 使用 REMOTE_HOST、REMOTE_USER（当前脚本需要 root）、SSH_PRIVATE_KEY、
+  SSH_KNOWN_HOSTS（主机别名 short-link-production）和可选的 REMOTE_PORT（默认 22）。
+- /opt/short-link/runtime 存放独立 Node 22 安装，包括 bin、lib 和 include。
+  short-link-build 用户使用 Python 3、make 和 g++ 编译 better-sqlite3。
+  发布时依赖清单、锁文件及 Node ABI 不变则复制上一版本的生产依赖。
+- /opt/short-link/current 指向 releases 下的活动版本，保留最近五版。
+  若重启或 /api/health 检查失败，自动尝试恢复上一版本。数据不会随版本回滚。
+- systemd 先读取 /app/short-link/.env，再读取 /etc/default/short-link。
+  后者按 deploy/short-link.defaults 设置端口、数据库路径和日志模式。
+  保持原 SESSION_SECRET、管理员配置和域名。生产启动要求已有非空数据库。
+- 服务使用 short-link 账号，可写 /app/short-link/data。服务和定时器模板在 deploy/，
+  安装到 /etc/systemd/system。修改模板后执行 systemctl daemon-reload 并重启对应服务。
+  这些宿主机文件与 /opt/short-link/backup.sh 不随应用发布更新。
 
 ```bash
-sudo mkdir -p /app/short-link/data
-sudo chown -R "$USER":"$USER" /app/short-link
+sudo systemctl status short-link
+sudo journalctl -u short-link -n 50 --no-pager
+curl -fsS http://127.0.0.1:9000/api/health
 ```
 
-`APP_UID` 和 `APP_GID` 应填写服务器上 `/app/short-link/data` 所有者的
-UID/GID，可通过 `id -u` 和 `id -g` 获取。默认均为 `1000`。
-部署工作流会在启动容器前自动将数据目录及已有数据库文件的所有权修正为
-该 UID/GID。
+## SQLite 每日备份
 
-### GitHub Actions
+short-link-backup.timer 在北京时间每天 03:00 运行，停机错过时开机补跑。
+short-link-backup.service 以 root 执行 /opt/short-link/backup.sh，使用 sqlite3 在线备份，
+检查完整性及 mappings 和 sessions 表后，原子替换当日快照。只有成功时才清理旧文件。
+/var/backups/short-link/short-link-YYYY-MM-DD.db 保留当天及前 29 个自然日。
+同日手动执行会刷新当天快照。备份包含会话和目标地址，仅 root 可读，建议另做异地备份。
 
-工作流位于 `.github/workflows/deploy.yml`。它会在 GitHub Runner 构建
-Docker 镜像，通过 `docker save` 导出，再将镜像文件、应用配置和 env
-文件通过 SCP 发送到服务器。服务器只执行 `docker load`，不会访问或上传
-Docker Hub、GHCR 或其他镜像仓库。
-
-需要配置以下 GitHub Actions Secrets：
-
-| Secret | 说明 |
-| --- | --- |
-| `REMOTE_HOST` | 服务器地址 |
-| `REMOTE_USER` | SSH 用户 |
-| `REMOTE_PORT` | SSH 端口，可不填，默认 `22` |
-| `SSH_PRIVATE_KEY` | SSH 私钥 |
-| `PRODUCTION_ENV_FILE` | 完整的生产环境 `.env` 文件内容，多行 Secret |
-
-`PRODUCTION_ENV_FILE` 可参考 `.env.example`，例如：
-
-```dotenv
-PORT=9000
-HOST_PORT=9000
-NODE_IMAGE=node:22-alpine
-IMAGE_TAG=latest
-APP_UID=1000
-APP_GID=1000
-DB_PATH=/app/short-link/data/short-link.db
-SQLITE_JOURNAL_MODE=DELETE
-ADMIN_USERNAME=admin
-ADMIN_PASSWORD=replace-me
-SESSION_SECRET=replace-with-a-long-random-string
-SESSION_COOKIE_SECURE=true
-PUBLIC_BASE_URL=https://l.cnhalo.com
+```bash
+sudo systemctl enable --now short-link-backup.timer
+sudo systemctl list-timers short-link-backup.timer
+sudo systemctl start short-link-backup.service
+sudo journalctl -u short-link-backup.service -n 20 --no-pager
 ```
 
-远程部署会由 GitHub Actions 将该 Secret 写入 `/app/short-link/.env`，保留
-`/app/short-link/data/`，加载 SCP 传输的镜像，然后执行
-`docker compose up -d --no-build --remove-orphans`。
+恢复前先对选定快照执行 sqlite3 -readonly 的 PRAGMA integrity_check 并核对记录数。
+停止 short-link 和备份定时器，确认备份任务已结束。另存当前数据库及日志文件后再恢复，
+不要混用其他版本的 -wal、-shm 或 -journal 文件。恢复的数据库属主应为 short-link，
+权限 0600。重新启动应用和定时器并核对统计。访问真实短链会增加访问计数。
 
 ### Nginx HTTPS 反向代理
 
@@ -105,7 +94,7 @@ deploy/nginx/l.cnhalo.com.conf
 安装到宿主机 Nginx：
 
 ```bash
-sudo cp /app/short-link/deploy/nginx/l.cnhalo.com.conf \
+sudo cp deploy/nginx/l.cnhalo.com.conf \
   /etc/nginx/conf.d/l.cnhalo.com.conf
 sudo nginx -t
 sudo systemctl reload nginx
@@ -119,14 +108,14 @@ sudo systemctl reload nginx
 ```
 
 如果证书位于其他目录，请修改配置。将 `l.cnhalo.com` 的 DNS A/AAAA
-记录指向服务器，并在 `PRODUCTION_ENV_FILE` 中配置：
+记录指向服务器，并在 `/app/short-link/.env` 中配置：
 
 ```dotenv
 SESSION_COOKIE_SECURE=true
 PUBLIC_BASE_URL=https://l.cnhalo.com
 ```
 
-Docker 端口仅绑定到 `127.0.0.1:9000`，外部请求统一通过 Nginx 的 80
+应用端口仅绑定到 `127.0.0.1:9000`，外部请求统一通过 Nginx 的 80
 和 443 端口访问。
 
 访问行为：
@@ -140,11 +129,6 @@ Docker 端口仅绑定到 `127.0.0.1:9000`，外部请求统一通过 Nginx 的 
 | 名称 | 说明 | 默认值 |
 | --- | --- | --- |
 | `PORT` | 服务端口 | `9000` |
-| `HOST_PORT` | Docker 映射到宿主机的端口 | `9000` |
-| `NODE_IMAGE` | Docker 构建使用的 Node.js 22 Alpine 基础镜像 | `node:22-alpine` |
-| `IMAGE_TAG` | 本地手动部署使用的镜像标签；CI 会覆盖为提交 SHA | `latest` |
-| `APP_UID` | 容器进程使用的宿主机 UID | `1000` |
-| `APP_GID` | 容器进程使用的宿主机 GID | `1000` |
 | `DB_PATH` | SQLite 数据库文件地址 | `/app/short-link/data/short-link.db` |
 | `SQLITE_JOURNAL_MODE` | SQLite journal 模式，可设为 `WAL`；默认 `DELETE` 避免部署挂载目录需要 `-shm` 文件 | `DELETE` |
 | `ADMIN_USERNAME` | 管理员用户名 | 必填 |

@@ -1,0 +1,22 @@
+[Unit]
+Description=ShortLink Express server
+After=network.target
+
+[Service]
+User=short-link
+Group=short-link
+WorkingDirectory=/opt/short-link/current
+EnvironmentFile=/app/short-link/.env
+EnvironmentFile=/etc/default/short-link
+ExecStart=/opt/short-link/runtime/bin/node server/index.js
+Restart=on-failure
+RestartSec=3
+UMask=0077
+NoNewPrivileges=true
+ProtectHome=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/app/short-link/data
+
+[Install]
+WantedBy=multi-user.target
